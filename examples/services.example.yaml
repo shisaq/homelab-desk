@@ -36,6 +36,7 @@ alert:
 plugins:
   - temps                          # 温度
   - gpu                            # GPU 占用
+  - energy                         # Mac 主机输入功率、今日和本月估计用电量
   - power                          # UPS / 电池；UPS 接在 NAS 上的写成下面这样
   # - name: power
   #   nut: ups@192.168.1.10

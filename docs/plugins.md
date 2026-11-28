@@ -78,5 +78,12 @@ def notify(ctx, report, level, kind="checkup"):
 | --- | --- | --- |
 | `temps` | 温度（Apple 芯片 IOHID；Linux thermal / hwmon） | `warn`、`crit`（摄氏度） |
 | `gpu` | GPU 占用与显存（macOS ioreg；Linux nvidia-smi） | — |
+| `energy` | Mac 主机输入功率（W）、今日和本月墙端估计用电（度） | — |
 | `power` | UPS / 电池（macOS pmset；任意平台读 NUT，群晖的「UPS 网络服务器」就是 NUT） | `nut: ups@地址`、`low` |
 | `notify-command` | 把体检报告和离线 / 恢复提醒从标准输入交给你的命令（环境变量 `HOMELAB_DESK_KIND` 区分两者） | `command`、`only: warn`（只管体检报告） |
+
+### 主机用电统计
+
+在 `plugins` 列表中加入 `energy` 并部署，首页和机器详情就会显示用电卡片。支持提供 `PowerTelemetryData` 累计能耗读数的 Mac，Linux 会跳过此插件。输入功率来自系统最近一次更新的 `SystemPowerIn`。今日和本月的度数取自 `AccumulatedWallEnergyEstimate` 的增量，含系统估计的电源损耗。1 度 = 1 kWh。
+
+第一次采集建立起点，之后每 15 秒检查一次。日账保存在数据目录的 `plugins/energy/energy.sqlite3`。同次开机中，即使 agent 暂停采样也能从硬件计数器补上差额；跨本地午夜的差额按两侧时长分摊。重启或计数器回退后从新读数继续累计，期间无法测得的用电量留空。
