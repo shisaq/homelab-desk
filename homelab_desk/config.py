@@ -43,6 +43,8 @@ class Service:
     color: str = ""  # 卡片主色，如 #00A4DC；不写按名字自动取色
     path: str = ""  # 点卡片打开的路径，如 /admin/chat
 
+    aliases: list = field(default_factory=list)  # 迁移期间保留的旧子域名
+
     @property
     def upstream(self) -> str:
         """Caddy reverse_proxy 的写法：http 后端只写 host:port。"""
@@ -129,6 +131,10 @@ def _service(raw: Any, i: int) -> Service:
     if path and not path.startswith("/"):
         raise ConfigError(f"{where}：path 要以 / 开头")
     known = {"name", "title", "url", "health", "icon", "group", "desc", "read_timeout", "insecure_tls", "rewrite_host", "color", "path"}
+    aliases = raw.get("aliases", [])
+    if not isinstance(aliases, list) or not all(isinstance(a, str) and NAME_RE.fullmatch(a) for a in aliases):
+        raise ConfigError(f"{where}：aliases 须为有效子域名列表")
+    known.add("aliases")
     extra = set(raw) - known
     if extra:
         raise ConfigError(f"{where}：不认识的字段 {', '.join(sorted(extra))}")
@@ -145,6 +151,7 @@ def _service(raw: Any, i: int) -> Service:
         rewrite_host=bool(raw.get("rewrite_host", False)),
         color=color,
         path=path,
+        aliases=aliases,
     )
 
 
@@ -206,9 +213,10 @@ def parse(data: Any, source: Path) -> Config:
     services = [_service(s, i) for i, s in enumerate(data.get("services") or [])]
     seen = set()
     for s in services:
-        if s.name in seen:
-            raise ConfigError(f"服务名 `{s.name}` 重复了")
-        seen.add(s.name)
+        for name in [s.name, *s.aliases]:
+            if name in seen:
+                raise ConfigError(f"服务名或别名 `{name}` 重复了")
+            seen.add(name)
 
     instance = str(data.get("instance") or "")
     if instance and not NAME_RE.match(instance):

@@ -96,6 +96,13 @@ def render(cfg: Config) -> str:
     )
     blocks = []
     for svc in cfg.services:
+        if svc.aliases:
+            hosts = " ".join(f"{name}.{cfg.domain}" for name in svc.aliases)
+            # 别名和正式域名共用泛域名证书、来源限制；跳转时保留路径，旧链接照样能用。
+            blocks.append(
+                f"\t@old_{svc.name} host {hosts}\n\thandle @old_{svc.name} {{\n"
+                f"\t\tredir {cfg.url(cfg.host(svc))}{{uri}} 308\n\t}}\n"
+            )
         blocks.append(
             f"\t@{svc.name} host {cfg.host(svc)}\n\thandle @{svc.name} {{\n{_proxy(svc, chr(9) * 2)}\t}}\n"
         )

@@ -56,6 +56,7 @@ shortcuts: []
 #   health     在线检测路径（默认 /），任何 HTTP 回应都算在线
 #   title / desc / group / icon / color   卡片上的名字、说明、分组、图标、主色
 #   path       点卡片打开的路径
+#   aliases    旧子域名列表，改名后旧地址 308 跳到新地址（路径保留），如 [films]
 #   read_timeout   长请求（如本地大模型）调大，如 30m
 #   insecure_tls   后端是自签证书的 https（如群晖 5001）时写 true
 services:
