@@ -219,6 +219,7 @@ h2::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 }
 .panel h2 { padding: 0 8px; }
 .rows { display: flex; flex-direction: column; }
+.panel[data-span]:not([data-span="1"]) .rows { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); column-gap: 14px; }
 .svc {
   --c: var(--accent);
   position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 11px;

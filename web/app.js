@@ -96,26 +96,58 @@ function renderServices() {
 
 // 服务区按可用高度选疏密：先试最大，放不下再一档档缩小（服务少时大而好点，多时紧凑也能一屏放下）。
 // 分组面板按「瀑布流」排：列数由宽度决定，每个面板放进当前最矮的一列。
+// 列数比分组多、又放不下时，先让服务多的分组自己分成几栏（如 12 个服务分成左右各 6 个），再考虑缩小一档。
 const DENSITIES = [['l', 380], ['m', 320], ['s', 270], ['xs', 220]]; // 档位, 每列最小宽度
 let panels = [];
+function columnCount(minWidth) {
+  const gap = 14;
+  return Math.max(1, Math.floor(($('#groups').clientWidth + gap) / (minWidth + gap)));
+}
+function setSpan(panel, span) {
+  const rows = $('.rows', panel);
+  panel.dataset.span = span;
+  rows.style.gridTemplateRows = span > 1 ? `repeat(${Math.ceil(rows.children.length / span)}, auto)` : '';
+}
 function layoutColumns(minWidth) {
   const box = $('#groups');
-  const gap = 14;
-  const n = Math.max(1, Math.floor((box.clientWidth + gap) / (minWidth + gap)));
+  const n = columnCount(minWidth);
   const cols = Array.from({ length: Math.min(n, panels.length || 1) }, () => h('div', { class: 'col' }));
   box.replaceChildren(...cols);
   for (const p of panels) {
+    setSpan(p, 1);
     cols.reduce((a, b) => (b.offsetHeight < a.offsetHeight ? b : a)).append(p);
   }
+}
+// 每个分组单独一列，多出来的列依次分给「每栏服务最多」的分组。列数不比分组多时返回 false。
+function layoutSplit(minWidth) {
+  const spare = columnCount(minWidth) - panels.length;
+  if (spare <= 0) return false;
+  const spans = panels.map(() => 1);
+  const per = i => Math.ceil($('.rows', panels[i]).children.length / spans[i]);
+  for (let k = 0; k < spare; k++) {
+    const i = spans.reduce((best, _, j) => (per(j) > per(best) ? j : best), 0);
+    if (per(i) <= 1) break;
+    spans[i]++;
+  }
+  if (spans.every(x => x === 1)) return false;
+  $('#groups').replaceChildren(...panels.map((p, i) => {
+    setSpan(p, spans[i]);
+    return h('div', { class: 'col', style: `flex:${spans[i]}` }, p);
+  }));
+  return true;
 }
 function fitServices() {
   const box = $('#groups');
   const mobile = matchMedia('(max-width: 700px)').matches;
+  const fits = () => box.scrollHeight <= box.clientHeight + 1;
   for (const [d, w] of mobile ? [['s', 0]] : DENSITIES) {
     box.dataset.density = d;
     layoutColumns(mobile ? 1e6 : w);
-    if (mobile || box.scrollHeight <= box.clientHeight + 1) return;
+    if (mobile || fits()) return;
+    if (layoutSplit(w) && fits()) return;
   }
+  // 四档都放不下：用最小一档，能分栏就分栏，服务区内部滚动
+  layoutSplit(DENSITIES[DENSITIES.length - 1][1]);
 }
 let fitTimer = null;
 window.addEventListener('resize', () => { clearTimeout(fitTimer); fitTimer = setTimeout(fitServices, 100); });
