@@ -9,6 +9,7 @@ import os
 import plistlib
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,8 +29,23 @@ class Unit:
     at: str = ""  # 定时任务的 HH:MM
 
 
+def _installed_python(cfg: Config) -> str:
+    """已装好的后台服务用的是哪个 Python。换个终端（Python 路径不同）运行 deploy 时沿用它，
+    免得只因解释器路径不同就重装 Caddy、断开所有服务。原来那个 Python 不在了才换成当前的。"""
+    try:
+        if DARWIN:
+            path = Path.home() / "Library" / "LaunchAgents" / f"{cfg.label('agent')}.plist"
+            py = plistlib.loads(path.read_bytes())["ProgramArguments"][0]
+        else:
+            text = (_systemd_dir() / f"{cfg.label('agent')}.service").read_text()
+            py = text.split("ExecStart=", 1)[1].split('"')[1]
+    except Exception:
+        return ""
+    return py if os.access(py, os.X_OK) else ""
+
+
 def units(cfg: Config) -> list:
-    py = sys.executable
+    py = _installed_python(cfg) or sys.executable
     return [
         Unit("caddy", [py, str(BIN), "caddy-run"], True),
         Unit("agent", [py, str(BIN), "agent"], True),
@@ -79,8 +95,35 @@ def _loaded(label: str) -> bool:
     return _run("/bin/launchctl", "print", f"{_domain()}/{label}").returncode == 0
 
 
+def _wait(cond, timeout: float, step: float = 0.2) -> bool:
+    end = time.monotonic() + timeout
+    while not cond():
+        if time.monotonic() >= end:
+            return False
+        time.sleep(step)
+    return True
+
+
+def _launchd_reload(label: str, path: Path) -> str:
+    """卸载后重新加载。返回空串表示成功，否则是出错原因。
+
+    bootout 返回时 launchd 可能还没清理完，紧接着 bootstrap 会报
+    「Bootstrap failed: 5: Input/output error」。所以等它确实卸载了再加载，失败再试几次。"""
+    _run("/bin/launchctl", "bootout", f"{_domain()}/{label}")
+    _wait(lambda: not _loaded(label), 10)
+    err = ""
+    for attempt in range(4):
+        r = _run("/bin/launchctl", "bootstrap", _domain(), str(path))
+        if r.returncode == 0 or _loaded(label):
+            return ""
+        err = r.stderr.strip() or f"退出码 {r.returncode}"
+        time.sleep(1 + attempt)
+    return err
+
+
 def _launchd_install(cfg: Config) -> list:
-    """写 plist 并加载；返回 [(部件, 动作)]。内容没变且已加载的不动（由调用方决定是否重启）。"""
+    """写 plist 并加载；返回 [(部件, 动作)]。内容没变且已加载的不动（由调用方决定是否重启）。
+    某个部件加载失败时记为「失败：原因」并继续装其余部件，由调用方报错。"""
     agents = Path.home() / "Library" / "LaunchAgents"
     agents.mkdir(parents=True, exist_ok=True)
     done = []
@@ -92,11 +135,8 @@ def _launchd_install(cfg: Config) -> list:
         if changed:
             path.write_bytes(data)
         if changed or not _loaded(label):
-            _run("/bin/launchctl", "bootout", f"{_domain()}/{label}")
-            r = _run("/bin/launchctl", "bootstrap", _domain(), str(path))
-            if r.returncode != 0:
-                raise RuntimeError(f"launchctl bootstrap {label} 失败：{r.stderr.strip()}")
-            done.append((u.part, "已安装"))
+            err = _launchd_reload(label, path)
+            done.append((u.part, f"失败：launchctl bootstrap {label}：{err}" if err else "已安装"))
         else:
             done.append((u.part, "未变"))
     return done

@@ -242,7 +242,11 @@ def cmd_deploy(a) -> int:
         else:
             actions["agent"] = "已更新服务清单（历史保留）"
     names = {"caddy": "Caddy", "agent": "指标服务", "checkup": f"每日体检（{cfg.check_time}）"}
-    say(OK, "后台服务：" + "，".join(f"{names[k]} {v}" for k, v in actions.items()))
+    failed = {k: v for k, v in actions.items() if v.startswith("失败")}
+    say(BAD if failed else OK, "后台服务：" + "，".join(f"{names[k]} {v}" for k, v in actions.items()))
+    if failed:
+        say(BAD, "有后台服务没装上，稍等几秒再运行一次 deploy；仍然失败就看 launchctl print gui/$UID/<服务名>")
+        return 2
 
     if a.no_wait:
         return 0
